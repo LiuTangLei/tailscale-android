@@ -7,8 +7,8 @@ import shlex
 import subprocess
 
 CORE = "github.com/LiuTangLei/tailscale"
-VERSION = "v1.104.7"
-COMMIT = "a32d18362c987e5007eab9f76c69118947a7b047"
+VERSION = "v1.106.4-r2"
+COMMIT = "6a92d912187db86174593fdd944a589fda4b1f3a"
 
 def command(*argv: str) -> str:
     return subprocess.check_output(argv, text=True, env={**os.environ, "GOWORK": "off"}).strip()
@@ -20,9 +20,9 @@ if replacement.get("Path") != CORE or replacement.get("Version") != VERSION or n
 source = command("git", "rev-parse", "HEAD")
 dirty = bool(command("git", "status", "--porcelain"))
 extra = source + ("-dirty" if dirty else "")
-long_version = "1.104.7-t" + COMMIT[:9] + "-g" + source[:9] + ("-dirty" if dirty else "")
+long_version = "1.106.4-t" + COMMIT[:9] + "-g" + source[:9] + ("-dirty" if dirty else "")
 values = {
-    "VERSION_SHORT": "1.104.7",
+    "VERSION_SHORT": "1.106.4",
     "VERSION_LONG": long_version,
     "VERSION_GIT_HASH": COMMIT,
     "VERSION_EXTRA_HASH": extra,

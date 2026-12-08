@@ -1,11 +1,11 @@
 # Tailscale Android Client — AWG / QUIC fork
 
-## 1.104.6 release
+## 1.106.4-r2 release
 
-[Download the universal APK](https://github.com/LiuTangLei/tailscale-android/releases/download/v1.104.6/tailscale-release-signed.apk).
+[Download the universal APK](https://github.com/LiuTangLei/tailscale-android/releases/download/v1.106.4-r2/tailscale-release-signed.apk).
 
-Updated to Tailscale 1.104.6 with AWG v2/v3 and QUIC support. The core dependency
-is pinned to `v1.104.6-r1`; the app release is `v1.104.6`. The universal APK
+Updated to Tailscale 1.106.4 with AWG v2/v3 and QUIC support. The core dependency
+is pinned to `v1.106.4-r2`; the app release is `v1.106.4-r2`. The universal APK
 supports arm64-v8a, armeabi-v7a, x86 and x86_64. Install it over the previous
 version to keep your settings and login.
 
@@ -13,7 +13,7 @@ AWG profile generation, import and sync are available in Settings. Enabling
 QUIC clears the saved AWG profile after confirmation; applying AWG selects
 native mode. Mode changes restart the engine while preserving node identity.
 
-Build with Go 1.27.3 and `make release-signed`. Signing credentials are supplied
+Build with Go 1.27.4 and `make release-signed`. Signing credentials are supplied
 through the existing signing environment variables.
 
 ## Overview
@@ -22,13 +22,13 @@ This fork adds AWG and QUIC support to the open source Tailscale Android client.
 
 ## Install or upgrade
 
-1. Download [the signed 1.104.6 APK](https://github.com/LiuTangLei/tailscale-android/releases/download/v1.104.6/tailscale-release-signed.apk).
+1. Download [the signed 1.106.4-r2 APK](https://github.com/LiuTangLei/tailscale-android/releases/download/v1.106.4-r2/tailscale-release-signed.apk).
 2. Open the APK on your Android device and allow installation from your browser
    or file manager if prompted.
 3. Install over your existing fork installation to keep your settings and login.
 
 The same APK supports arm64-v8a, armeabi-v7a, x86 and x86_64. Release details
-and checksums are on the [1.104.6 release page](https://github.com/LiuTangLei/tailscale-android/releases/tag/v1.104.6).
+and checksums are on the [1.106.4-r2 release page](https://github.com/LiuTangLei/tailscale-android/releases/tag/v1.106.4-r2).
 
 ## Preparing a build environment
 
@@ -134,7 +134,7 @@ minutes since the Unix epoch multiplied by ten. Android TV uses the next integer
 Keep the value higher than the last published APK to preserve update compatibility.
 The published manifest records both the exact value and the source commit.
 
-Use Go 1.27.3, Java 17 or later, and the checked-in Gradle wrapper for this release.
+Use Go 1.27.4, Java 17 or later, and the checked-in Gradle wrapper for this release.
 
 ## Developing on a Fire Stick TV
 
