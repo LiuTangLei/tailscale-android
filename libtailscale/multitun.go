@@ -13,6 +13,8 @@ import (
 	"tailscale.com/syncs"
 )
 
+const defaultMTU = 1280 // minimalMTU from wgengine/userspace.go
+
 // multiTUN implements a tun.Device that supports multiple
 // underlying devices. This is necessary because Android VPN devices
 // have static configurations and wgengine.NewUserspaceEngine
@@ -26,8 +28,14 @@ type multiTUN struct {
 	close    chan struct{}
 	closeErr chan error
 
+	// run starts at most one reader and one writer at a time. Each worker
+	// must deliver its reply before accepting the next request. Keeping
+	// both channels unbuffered lets concurrent callers share a reply
+	// channel per direction without allocating one per packet.
 	reads        chan readRequest
+	readReplies  chan ioReply
 	writes       chan writeRequest
+	writeReplies chan ioReply
 	mtus         chan chan mtuReply
 	names        chan chan nameReply
 	shutdowns    chan struct{}
@@ -60,13 +68,11 @@ type tunDevice struct {
 type readRequest struct {
 	slab    []byte
 	packets []tun.ReadPacket
-	reply   chan<- ioReply
 }
 
 type writeRequest struct {
 	data   [][]byte
 	offset int
-	reply  chan<- ioReply
 }
 
 type ioReply struct {
@@ -91,7 +97,9 @@ func newTUNDevices() *multiTUN {
 		close:        make(chan struct{}),
 		closeErr:     make(chan error),
 		reads:        make(chan readRequest),
+		readReplies:  make(chan ioReply),
 		writes:       make(chan writeRequest),
+		writeReplies: make(chan ioReply),
 		mtus:         make(chan chan mtuReply),
 		names:        make(chan chan nameReply),
 		shutdowns:    make(chan struct{}),
@@ -217,7 +225,7 @@ func (d *multiTUN) readFrom(dev *tunDevice) {
 				default:
 				}
 			}
-			r.reply <- ioReply{n, err}
+			d.readReplies <- ioReply{n, err}
 			if stop {
 				return
 			}
@@ -252,11 +260,23 @@ func (d *multiTUN) runDevice(dev *tunDevice) {
 				panic(p)
 			}
 		}()
+		events := dev.dev.Events()
 		for {
 			select {
-			case e := <-dev.dev.Events():
-				d.events <- e
+			case e, ok := <-events:
+				if !ok {
+					return
+				}
+				select {
+				case d.events <- e:
+				case <-dev.close:
+					return
+				case <-d.close:
+					return
+				}
 			case <-dev.close:
+				return
+			case <-d.close:
 				return
 			}
 		}
@@ -265,7 +285,7 @@ func (d *multiTUN) runDevice(dev *tunDevice) {
 		select {
 		case w := <-d.writes:
 			n, err := dev.dev.Write(w.data, w.offset)
-			w.reply <- ioReply{n, err}
+			d.writeReplies <- ioReply{n, err}
 		case <-dev.close:
 			// Device closed.
 			return
@@ -328,18 +348,13 @@ func (d *multiTUN) File() *os.File {
 }
 
 func (d *multiTUN) Read(slab []byte, packets []tun.ReadPacket) (int, error) {
-	r := make(chan ioReply)
 	select {
 	// We don't care about d.downCh here, as it's fine
 	// to continue waiting until the tunnel is up again
 	// or the multiTUN device is permanently closed.
 	// This does not block WireGuard reconfiguration.
-	case d.reads <- readRequest{
-		slab:    slab,
-		packets: packets,
-		reply:   r,
-	}:
-		rep := <-r
+	case d.reads <- readRequest{slab: slab, packets: packets}:
+		rep := <-d.readReplies
 		return rep.count, rep.err
 	case <-d.close:
 		// Return immediately if the multiTUN device is closed.
@@ -348,14 +363,9 @@ func (d *multiTUN) Read(slab []byte, packets []tun.ReadPacket) (int, error) {
 }
 
 func (d *multiTUN) Write(data [][]byte, offset int) (int, error) {
-	r := make(chan ioReply)
 	select {
-	case d.writes <- writeRequest{
-		data:   data,
-		offset: offset,
-		reply:  r,
-	}:
-		rep := <-r
+	case d.writes <- writeRequest{data: data, offset: offset}:
+		rep := <-d.writeReplies
 		return rep.count, rep.err
 	case <-d.downCh.Load():
 		// Drop the packet silently if the tunnel is down.
