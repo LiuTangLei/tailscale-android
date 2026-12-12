@@ -35,6 +35,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.tailscale.ipn.R
+import com.tailscale.ipn.ui.model.AmneziaWGPrefs
 import com.tailscale.ipn.ui.theme.listItem
 import com.tailscale.ipn.ui.theme.short
 import com.tailscale.ipn.ui.util.AndroidTVUtil.isAndroidTV
@@ -203,7 +204,7 @@ fun ValueRow(title: String, value: String) {
   )
 }
 
-private fun formatAwgConfig(config: com.tailscale.ipn.ui.model.AmneziaWGPrefs): String {
+private fun formatAwgConfig(config: AmneziaWGPrefs): String {
   val parts = mutableListOf<String>()
   listOf(
           "JC" to config.JC,
@@ -240,6 +241,13 @@ private fun formatAwgConfig(config: com.tailscale.ipn.ui.model.AmneziaWGPrefs): 
       .forEach { (name, range) ->
         range?.takeIf { it.hasValue() }?.let { parts.add("$name=${it.displayValue()}") }
       }
-  if (config.isV3()) parts.add("HeaderProtectionKey=set")
+  if (
+      !config.HeaderProtectionKey.isNullOrEmpty() &&
+          config.HeaderProtectionKey != AmneziaWGPrefs.ZERO_KEY
+  ) {
+    parts.add("HeaderProtectionKey=set")
+  }
+  if (config.RandomTrailers) parts.add("RandomTrailers=true")
+  if (config.DisableCookies) parts.add("DisableCookies=true")
   return parts.joinToString("\n").ifEmpty { "No obfuscation parameters" }
 }

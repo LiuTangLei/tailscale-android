@@ -20,6 +20,7 @@ import com.tailscale.ipn.ui.model.StableNodeID
 import com.tailscale.ipn.ui.model.Tailcfg
 import com.tailscale.ipn.ui.model.TransportControlRequest
 import com.tailscale.ipn.ui.model.TransportStatus
+import com.tailscale.ipn.ui.model.awgConfigsSemanticallyEqual
 import com.tailscale.ipn.ui.util.InputStreamAdapter
 import com.tailscale.ipn.util.TSLog
 import java.nio.charset.Charset
@@ -34,6 +35,13 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromStream
 import kotlinx.serialization.serializer
 import libtailscale.FilePart
+
+internal fun LocalPrefs.verifyAwgReadback(requested: AmneziaWGPrefs): AmneziaWGPrefs {
+  check(awgConfigsSemanticallyEqual(AmneziaWG, requested)) {
+    "The active AWG profile does not match the requested configuration"
+  }
+  return AmneziaWG ?: AmneziaWGPrefs()
+}
 
 private object Endpoint {
   const val DEBUG = "debug"
@@ -156,43 +164,36 @@ class Client(private val scope: CoroutineScope) {
             val body = Request.jsonEncoder.encodeToString(request).toByteArray()
             post(Endpoint.PACKET_TRANSPORT, body, timeoutMillis = 60_000L) {
                 changed: Result<TransportStatus> ->
-              changed.fold(
-                  onSuccess = { status ->
-                    if (!status.isActive("native")) {
-                      responseHandler(
-                          Result.failure(
-                              IllegalStateException(
-                                  "AWG was saved but the native engine is not active"
-                              )
-                          )
-                      )
-                    } else {
-                      getLocalPrefs { currentPrefs ->
-                        currentPrefs.fold(
-                            onSuccess = { actual ->
-                              if (actual.AmneziaWG == config) {
-                                prefs(responseHandler)
-                              } else {
-                                responseHandler(
-                                    Result.failure(
-                                        IllegalStateException(
-                                            "The active AWG profile does not match the requested configuration"
-                                        )
-                                    )
-                                )
-                              }
-                            },
-                            onFailure = { responseHandler(Result.failure(it)) },
-                        )
-                      }
-                    }
-                  },
-                  onFailure = { responseHandler(Result.failure(it)) },
-              )
+              verifyAwgActivation(changed, config) { verified ->
+                verified.fold(
+                    onSuccess = { prefs(responseHandler) },
+                    onFailure = { responseHandler(Result.failure(it)) },
+                )
+              }
             }
           },
           onFailure = { responseHandler(Result.failure(it)) },
       )
+    }
+  }
+
+  private fun verifyAwgActivation(
+      transport: Result<TransportStatus>,
+      requested: AmneziaWGPrefs,
+      responseHandler: (Result<AmneziaWGPrefs>) -> Unit,
+  ) {
+    val status = transport.getOrElse {
+      responseHandler(Result.failure(it))
+      return
+    }
+    if (!status.isActive("native")) {
+      responseHandler(
+          Result.failure(IllegalStateException("AWG was saved but the native engine is not active"))
+      )
+      return
+    }
+    getLocalPrefs { prefs ->
+      responseHandler(prefs.mapCatching { it.verifyAwgReadback(requested) })
     }
   }
 
@@ -299,8 +300,15 @@ class Client(private val scope: CoroutineScope) {
         requestBody,
         timeoutMillis = (validTimeout + 45) * 1_000L,
     ) { result: Result<AmneziaWGPrefs> ->
-      result.exceptionOrNull()?.let { TSLog.e(TAG, "AWG sync apply failed: ${it.message}") }
-      responseHandler(result)
+      result.fold(
+          onSuccess = { config ->
+            packetTransportStatus { status -> verifyAwgActivation(status, config, responseHandler) }
+          },
+          onFailure = {
+            TSLog.e(TAG, "AWG sync apply failed: ${it.message}")
+            responseHandler(Result.failure(it))
+          },
+      )
     }
   }
 

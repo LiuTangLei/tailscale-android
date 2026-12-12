@@ -16,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -144,7 +145,15 @@ private fun ManualConfig(
           enabled = !isLoading,
           modifier = Modifier.fillMaxWidth(),
       ) {
-        val label = if (version == AwgProfileVersion.V3) "AWG v3" else "AWG v2"
+        val useV31 =
+            viewModel.randomTrailers.collectAsState().value ||
+                viewModel.disableCookies.collectAsState().value
+        val label =
+            when {
+              useV31 -> "AWG v3.1"
+              version == AwgProfileVersion.V3 -> "AWG v3"
+              else -> "AWG v2"
+            }
         Text("Apply generated $label profile")
       }
     }
@@ -262,6 +271,26 @@ private fun ManualConfig(
         { viewModel.maxHandshakeAttemptsMax.value = it },
     )
 
+    Spacer(Modifier.height(8.dp))
+    Lists.LargeTitle("AWG v3.1 parameters")
+    Text(
+        "Leave both options off unless your network uses them. Disabling handshake cookies turns off a protection against overload.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    BooleanField(
+        "Random trailers",
+        viewModel.randomTrailers.collectAsState().value,
+    ) {
+      viewModel.randomTrailers.value = it
+    }
+    BooleanField(
+        "Disable handshake cookies",
+        viewModel.disableCookies.collectAsState().value,
+    ) {
+      viewModel.disableCookies.value = it
+    }
+
     Spacer(Modifier.height(12.dp))
     ApplyButton("Apply profile", isLoading, viewModel::applyManualConfig)
   }
@@ -318,6 +347,17 @@ private fun NumberField(label: String, value: String, onValueChange: (String) ->
       modifier = Modifier.fillMaxWidth(),
       singleLine = true,
   )
+}
+
+@Composable
+private fun BooleanField(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+  Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Checkbox(checked = checked, onCheckedChange = onCheckedChange)
+    Text(label, style = MaterialTheme.typography.bodyMedium)
+  }
 }
 
 @Composable

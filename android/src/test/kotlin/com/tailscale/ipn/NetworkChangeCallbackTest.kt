@@ -120,6 +120,51 @@ class NetworkChangeCallbackTest {
     assertEquals("wifi", pickPreferredNetwork(listOf(cellular, validatedWifi)))
   }
 
+  @Test
+  fun sameResolversStillPublishHandoffsAndClearOfflineState() {
+    val dns = DnsConfig()
+    val observed = mutableListOf<Pair<String, String>>()
+    var previous = NetworkPath()
+    fun publish(path: NetworkPath, resolvers: String = "192.0.2.53") {
+      val dnsChanged = dns.updateDNSFromNetwork(resolvers)
+      path.publishIfChanged(previous, dnsChanged) { gateway, iface ->
+        observed.add(gateway to iface)
+      }
+      previous = path
+    }
+    val wifi = NetworkPath(1L, "wlan0", setOf("192.0.2.2/24"), "192.0.2.1")
+    publish(wifi)
+    publish(wifi.copy())
+    publish(NetworkPath(2L, "rmnet0", setOf("192.0.2.3/24"), "192.0.2.254"))
+    publish(NetworkPath(), "")
+    assertEquals("", dns.dnsConfigAsString)
+    publish(wifi.copy(networkHandle = 3L, interfaceName = "wlan1"))
+    assertEquals(
+        listOf("192.0.2.1" to "wlan0", "192.0.2.254" to "rmnet0", "" to "", "192.0.2.1" to "wlan1"),
+        observed,
+    )
+    assertEquals("192.0.2.53", dns.dnsConfigAsString)
+  }
+
+  @Test
+  fun individualPathAndDnsChangesWakeTheCore() {
+    val path = NetworkPath(1L, "wlan0", setOf("192.0.2.1/24", "2001:db8::1/64"), "192.0.2.254")
+    var calls = 0
+    for (next in
+        listOf(
+            path.copy(networkHandle = 2L),
+            path.copy(interfaceName = "wlan1"),
+            path.copy(addresses = setOf("192.0.2.3/24")),
+            path.copy(gateway = "192.0.2.250"),
+            path.copy(addresses = path.addresses.reversed().toSet()),
+        )) {
+      next.publishIfChanged(path, false) { _, _ -> calls++ }
+    }
+    assertEquals(4, calls)
+    path.publishIfChanged(path, true) { _, _ -> calls++ }
+    assertEquals(5, calls)
+  }
+
   private fun candidate(
       name: String,
       internet: Boolean = true,

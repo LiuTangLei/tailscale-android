@@ -59,6 +59,10 @@ class AwgSettingsViewModel : IpnViewModel() {
   val maxHandshakeAttemptsMin = MutableStateFlow("")
   val maxHandshakeAttemptsMax = MutableStateFlow("")
 
+  // AWG 3.1 options stay off unless the user explicitly enables them.
+  val randomTrailers = MutableStateFlow(false)
+  val disableCookies = MutableStateFlow(false)
+
   val jsonInput = MutableStateFlow("")
 
   private val _statusMessage = MutableStateFlow<String?>(null)
@@ -98,7 +102,7 @@ class AwgSettingsViewModel : IpnViewModel() {
               return@prefsRequest
             }
             _currentConfig.value = config
-            config?.let(::populateFieldsFromConfig)
+            populateFieldsFromConfig(config ?: AmneziaWGPrefs())
           }
           .onFailure { error ->
             TSLog.e(TAG, "Failed to load AWG config: ${error.message}")
@@ -144,6 +148,8 @@ class AwgSettingsViewModel : IpnViewModel() {
         maxHandshakeAttemptsMin,
         maxHandshakeAttemptsMax,
     )
+    randomTrailers.value = config.RandomTrailers
+    disableCookies.value = config.DisableCookies
   }
 
   fun applyJsonConfig() {
@@ -201,6 +207,8 @@ class AwgSettingsViewModel : IpnViewModel() {
             jsonInput,
         )
         .forEach { it.value = "" }
+    randomTrailers.value = false
+    disableCookies.value = false
     _generatedProfileVersion.value = null
   }
 
@@ -245,6 +253,8 @@ class AwgSettingsViewModel : IpnViewModel() {
                     maxHandshakeAttemptsMin.value,
                     maxHandshakeAttemptsMax.value,
                 ),
+            RandomTrailers = randomTrailers.value,
+            DisableCookies = disableCookies.value,
         )
         .also { config -> config.validationError()?.let { throw IllegalArgumentException(it) } }
   }

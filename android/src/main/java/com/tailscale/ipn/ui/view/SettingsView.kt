@@ -214,7 +214,7 @@ fun SettingsView(
       Lists.ItemDivider()
       Setting.Text(
           title = "AmneziaWG",
-          subtitle = "Generate, import, and sync AWG v2 or v3 profiles",
+          subtitle = "Generate AWG v2 or v3 profiles. Import and sync through v3.1.",
           onClick = { showAwgDialog = true },
       )
 

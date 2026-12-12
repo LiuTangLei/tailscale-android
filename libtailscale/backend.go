@@ -321,12 +321,9 @@ func (a *App) runBackendGeneration(parent context.Context, hardwareAttestation b
 				vpnService.service = nil
 			}
 		case i := <-onDNSConfigChanged:
-			// TODO (barnstar): Consider using [dns.Manager.RecompileDNSConfig] here.
-			// NetworkChanged injects a netmon event that has the side effect
-			// regenerating the DNS config but have the means to do
-			// that independently of userspace engine network changes which may
-			// eliminate some unnecessary work.
-			go b.NetworkChanged(i)
+			// NetworkChanged updates the cached interface and uses a non-blocking
+			// netmon.InjectEvent. Apply in order, even during a rapid handoff.
+			b.NetworkChanged(i)
 		}
 	}
 }

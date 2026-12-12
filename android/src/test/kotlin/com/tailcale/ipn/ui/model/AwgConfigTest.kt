@@ -3,8 +3,12 @@
 
 package com.tailscale.ipn.ui.model
 
+import com.tailscale.ipn.ui.localapi.verifyAwgReadback
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -75,6 +79,156 @@ class AwgConfigTest {
   }
 
   @Test
+  fun v31OptionsDefaultOffAndClassifySeparately() {
+    val defaults = AmneziaWGPrefs()
+    assertFalse(defaults.RandomTrailers)
+    assertFalse(defaults.DisableCookies)
+    assertFalse(defaults.isV31())
+    assertFalse(defaults.hasNonDefaultValues())
+    assertEquals("Standard WireGuard", defaults.versionLabel())
+
+    val trailers = AmneziaWGPrefs(RandomTrailers = true)
+    assertTrue(trailers.isV31())
+    assertTrue(trailers.hasNonDefaultValues())
+    assertEquals("AWG v3.1", trailers.versionLabel())
+
+    val cookies = AmneziaWGPrefs(DisableCookies = true)
+    assertTrue(cookies.isV31())
+    assertEquals("AWG v3.1", cookies.versionLabel())
+
+    val v3 =
+        AmneziaWGPrefs(
+            HeaderProtectionKey =
+                "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        )
+    assertTrue(v3.isV3())
+    assertFalse(v3.isV31())
+    assertEquals("AWG v3", v3.versionLabel())
+  }
+
+  @Test
+  fun v31OptionsImportExportAndRoundTrip() {
+    val config =
+        json.decodeFromString<AmneziaWGPrefs>("""{"random_trailers":true,"disable_cookies":true}""")
+
+    assertTrue(config.RandomTrailers)
+    assertTrue(config.DisableCookies)
+    assertEquals("AWG v3.1", config.versionLabel())
+
+    val encoded = json.encodeToString(config)
+    assertTrue(encoded.contains("\"RandomTrailers\":true"))
+    assertTrue(encoded.contains("\"DisableCookies\":true"))
+    assertEquals(config, json.decodeFromString<AmneziaWGPrefs>(encoded))
+
+    val defaultEncoded = json.encodeToString(AmneziaWGPrefs())
+    assertFalse(defaultEncoded.contains("RandomTrailers"))
+    assertFalse(defaultEncoded.contains("DisableCookies"))
+  }
+
+  @Test
+  fun goReadbackSamplesMatchRequestedConfigAndPreserveFlags() {
+    val data = checkNotNull(javaClass.getResource("/AwgGoSamples.json")).readText()
+    val samples = json.parseToJsonElement(data).jsonArray
+    assertEquals(6, samples.size)
+    for (sample in samples) {
+      val input = sample.jsonObject.getValue("input")
+      val readback = sample.jsonObject.getValue("goReadback")
+      val requested = json.decodeFromString<AmneziaWGPrefs>(input.toString())
+      val prefs =
+          json.decodeFromString<LocalPrefs>(JsonObject(mapOf("AmneziaWG" to readback)).toString())
+      val actual = prefs.verifyAwgReadback(requested)
+      val exported = json.parseToJsonElement(json.encodeToString(actual)).jsonObject
+      for (key in listOf("RandomTrailers", "DisableCookies")) {
+        assertEquals(input.jsonObject[key], exported[key])
+      }
+      val changed = requested.copy(RandomTrailers = !requested.RandomTrailers)
+      assertTrue(runCatching { prefs.verifyAwgReadback(changed) }.isFailure)
+      val changedCookies = requested.copy(DisableCookies = !requested.DisableCookies)
+      assertTrue(runCatching { prefs.verifyAwgReadback(changedCookies) }.isFailure)
+    }
+  }
+
+  @Test
+  fun clearingAndGeneratedV2PassTheSameLocalPrefsCheck() {
+    val samples =
+        json
+            .parseToJsonElement(
+                checkNotNull(javaClass.getResource("/AwgGoSamples.json")).readText()
+            )
+            .jsonArray
+    val zeroes = samples.first().jsonObject.getValue("goReadback").jsonObject
+    val generated = AwgProfileGenerator.generate(AwgProfileVersion.V2)
+    for (requested in listOf(AmneziaWGPrefs(), generated)) {
+      val core =
+          JsonObject(zeroes + json.parseToJsonElement(json.encodeToString(requested)).jsonObject)
+      val prefs =
+          json.decodeFromString<LocalPrefs>(JsonObject(mapOf("AmneziaWG" to core)).toString())
+      assertEquals(requested.versionLabel(), prefs.verifyAwgReadback(requested).versionLabel())
+    }
+  }
+
+  @Test
+  fun semanticComparisonTreatsZeroEmptyAndMissingAsEquivalent() {
+    val explicitZeroes =
+        AmneziaWGPrefs(
+            JC = 0,
+            JMin = 0,
+            JMax = 0,
+            S1 = 0,
+            S2 = 0,
+            S3 = 0,
+            S4 = 0,
+            I1 = "",
+            I2 = "",
+            I3 = "",
+            I4 = "",
+            I5 = "",
+            H1 = MagicHeaderRange(0, 0),
+            H2 = MagicHeaderRange(0, 0),
+            H3 = MagicHeaderRange(0, 0),
+            H4 = MagicHeaderRange(0, 0),
+            HeaderProtectionKey = AmneziaWGPrefs.ZERO_KEY,
+            ContentPaddingAddition = MagicHeaderRange(0, 0),
+            RekeyAfterTime = MagicHeaderRange(0, 0),
+            RekeyTimeout = MagicHeaderRange(0, 0),
+            RejectAfterTime = MagicHeaderRange(0, 0),
+            KeepaliveTimeout = MagicHeaderRange(0, 0),
+            MaxHandshakeAttempts = MagicHeaderRange(0, 0),
+        )
+
+    assertTrue(awgConfigsSemanticallyEqual(explicitZeroes, AmneziaWGPrefs()))
+    assertTrue(awgConfigsSemanticallyEqual(explicitZeroes, null))
+    assertTrue(awgConfigsSemanticallyEqual(null, AmneziaWGPrefs()))
+  }
+
+  @Test
+  fun semanticComparisonStillRejectsRealDifferences() {
+    val base =
+        AmneziaWGPrefs(
+            JC = 4,
+            JMin = 64,
+            JMax = 128,
+            H1 = MagicHeaderRange(100, 200),
+            HeaderProtectionKey =
+                "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            RandomTrailers = true,
+        )
+
+    assertFalse(awgConfigsSemanticallyEqual(base, base.copy(JC = 5)))
+    assertFalse(awgConfigsSemanticallyEqual(base, base.copy(JMax = 129)))
+    assertFalse(awgConfigsSemanticallyEqual(base, base.copy(H1 = MagicHeaderRange(100, 201))))
+    assertFalse(awgConfigsSemanticallyEqual(base, base.copy(RandomTrailers = false)))
+    assertFalse(awgConfigsSemanticallyEqual(base, base.copy(DisableCookies = true)))
+    assertFalse(awgConfigsSemanticallyEqual(base, base.copy(I1 = "<b 0xc0>")))
+    assertFalse(
+        awgConfigsSemanticallyEqual(
+            base,
+            base.copy(HeaderProtectionKey = AmneziaWGPrefs.ZERO_KEY),
+        )
+    )
+  }
+
+  @Test
   fun retiredCounterTagIsDistinctFromHexByte() {
     assertNull(AmneziaWGPrefs(I1 = "<b 0xc0><r 32>").validationError())
     assertTrue(AmneziaWGPrefs(I1 = "<b 0xc0><c><r 32>").validationError()!!.contains("<c>"))
@@ -104,12 +258,14 @@ class AwgConfigTest {
   fun generatedV2AndV3ProfilesAreValid() {
     repeat(100) {
       val v2 = AwgProfileGenerator.generate(AwgProfileVersion.V2)
+      assertFalse(v2.isV31())
       assertFalse(v2.isV3())
       assertEquals("AWG v2", v2.versionLabel())
       assertNull(v2.validationError())
       assertTrue(listOf(v2.H1, v2.H2, v2.H3, v2.H4).all { range -> range!!.isFixedValue() })
 
       val v3 = AwgProfileGenerator.generate(AwgProfileVersion.V3)
+      assertFalse(v3.isV31())
       assertTrue(v3.isV3())
       assertEquals(64, v3.HeaderProtectionKey!!.length)
       assertNull(v3.validationError())

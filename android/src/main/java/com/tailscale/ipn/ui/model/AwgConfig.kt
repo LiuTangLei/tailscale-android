@@ -180,6 +180,12 @@ data class AmneziaWGPrefs(
     @SerialName("MaxHandshakeAttempts")
     @JsonNames("maxHandshakeAttempts", "max_handshake_attempts")
     val MaxHandshakeAttempts: MagicHeaderRange? = null,
+    @SerialName("RandomTrailers")
+    @JsonNames("randomTrailers", "random_trailers")
+    val RandomTrailers: Boolean = false,
+    @SerialName("DisableCookies")
+    @JsonNames("disableCookies", "disable_cookies")
+    val DisableCookies: Boolean = false,
 ) {
   fun hasNonDefaultValues(): Boolean =
       listOf(JC, JMin, JMax, S1, S2, S3, S4).any { it != null && it != 0 } ||
@@ -188,7 +194,8 @@ data class AmneziaWGPrefs(
           isV3()
 
   fun isV3(): Boolean =
-      (!HeaderProtectionKey.isNullOrEmpty() && HeaderProtectionKey != ZERO_KEY) ||
+      isV31() ||
+          (!HeaderProtectionKey.isNullOrEmpty() && HeaderProtectionKey != ZERO_KEY) ||
           listOf(
                   ContentPaddingAddition,
                   RekeyAfterTime,
@@ -199,9 +206,13 @@ data class AmneziaWGPrefs(
               )
               .any { it?.hasValue() == true }
 
+  /** AWG 3.1 adds optional random trailers and cookie suppression on top of v3. */
+  fun isV31(): Boolean = RandomTrailers || DisableCookies
+
   fun versionLabel(): String =
       when {
         !hasNonDefaultValues() -> "Standard WireGuard"
+        isV31() -> "AWG v3.1"
         isV3() -> "AWG v3"
         else -> "AWG v2"
       }
@@ -290,6 +301,51 @@ data class AmneziaWGPrefs(
     private val RETIRED_COUNTER_TAG = Regex("<\\s*c(?:\\s[^>]*)?>")
   }
 }
+
+/**
+ * Compares a requested profile with the Go LocalAPI readback field by field after normalizing
+ * values that are semantically the same on the wire: absent or zero numbers, absent, empty, or
+ * all-zero keys, absent or all-zero ranges, and absent or empty signature packets.
+ *
+ * The Go core always returns zero-valued ranges and may omit default fields, so using data class
+ * equality directly would report false mismatches after a successful apply.
+ */
+fun awgConfigsSemanticallyEqual(
+    first: AmneziaWGPrefs?,
+    second: AmneziaWGPrefs?,
+): Boolean =
+    (first ?: AmneziaWGPrefs()).normalizedForComparison() ==
+        (second ?: AmneziaWGPrefs()).normalizedForComparison()
+
+private fun AmneziaWGPrefs.normalizedForComparison(): AmneziaWGPrefs =
+    copy(
+        JC = JC?.takeIf { it != 0 },
+        JMin = JMin?.takeIf { it != 0 },
+        JMax = JMax?.takeIf { it != 0 },
+        S1 = S1?.takeIf { it != 0 },
+        S2 = S2?.takeIf { it != 0 },
+        S3 = S3?.takeIf { it != 0 },
+        S4 = S4?.takeIf { it != 0 },
+        I1 = I1?.takeIf { it.isNotEmpty() },
+        I2 = I2?.takeIf { it.isNotEmpty() },
+        I3 = I3?.takeIf { it.isNotEmpty() },
+        I4 = I4?.takeIf { it.isNotEmpty() },
+        I5 = I5?.takeIf { it.isNotEmpty() },
+        H1 = H1?.takeIf(MagicHeaderRange::hasValue),
+        H2 = H2?.takeIf(MagicHeaderRange::hasValue),
+        H3 = H3?.takeIf(MagicHeaderRange::hasValue),
+        H4 = H4?.takeIf(MagicHeaderRange::hasValue),
+        HeaderProtectionKey =
+            HeaderProtectionKey?.lowercase()?.takeIf {
+              it.isNotEmpty() && it != AmneziaWGPrefs.ZERO_KEY
+            },
+        ContentPaddingAddition = ContentPaddingAddition?.takeIf(MagicHeaderRange::hasValue),
+        RekeyAfterTime = RekeyAfterTime?.takeIf(MagicHeaderRange::hasValue),
+        RekeyTimeout = RekeyTimeout?.takeIf(MagicHeaderRange::hasValue),
+        RejectAfterTime = RejectAfterTime?.takeIf(MagicHeaderRange::hasValue),
+        KeepaliveTimeout = KeepaliveTimeout?.takeIf(MagicHeaderRange::hasValue),
+        MaxHandshakeAttempts = MaxHandshakeAttempts?.takeIf(MagicHeaderRange::hasValue),
+    )
 
 enum class AwgProfileVersion {
   V2,

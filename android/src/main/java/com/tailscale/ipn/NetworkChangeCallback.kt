@@ -7,11 +7,27 @@ import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
-import android.util.Log
 import com.tailscale.ipn.util.TSLog
+import java.net.Inet4Address
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import libtailscale.Libtailscale
+
+/** The effective path can change while resolvers stay identical. */
+internal data class NetworkPath(
+    val networkHandle: Long? = null,
+    val interfaceName: String? = null,
+    val addresses: Set<String> = emptySet(),
+    val gateway: String? = null,
+) {
+  fun publishIfChanged(
+      previous: NetworkPath,
+      dnsChanged: Boolean,
+      notify: (gateway: String, iface: String) -> Unit,
+  ) {
+    if (this != previous || dnsChanged) notify(gateway.orEmpty(), interfaceName.orEmpty())
+  }
+}
 
 internal data class NetworkCandidate<T>(
     val value: T,
@@ -53,13 +69,13 @@ object NetworkChangeCallback {
   var cachedDefaultNetwork: Network? = null
     private set
 
-  // Cached info for the chosen default network.
-  @Volatile private var cachedDefaultNetworkInfo: NetworkInfo? = null
-
   // Convenience: cached interface name for logging.
   @Volatile
   var cachedDefaultInterfaceName: String? = null
     private set
+
+  // The last effective path we notified the core about. Guarded by [lock].
+  private var lastNetworkPath = NetworkPath()
 
   @Volatile private var underlyingNetworkListener: ((Network?) -> Unit)? = null
 
@@ -97,7 +113,7 @@ object NetworkChangeCallback {
 
             lock.withLock {
               activeNetworks[network] = NetworkInfo(NetworkCapabilities(), LinkProperties())
-              recomputeDefaultNetworkLocked("onAvailable")
+              updateNetworkStateLocked("onAvailable", dns)
             }
           }
 
@@ -109,10 +125,7 @@ object NetworkChangeCallback {
 
             lock.withLock {
               activeNetworks[network]?.caps = capabilities
-
-              if (recomputeDefaultNetworkLocked("onCapabilitiesChanged")) {
-                maybeUpdateDNSConfig("onCapabilitiesChanged", dns)
-              }
+              updateNetworkStateLocked("onCapabilitiesChanged", dns)
             }
           }
 
@@ -121,8 +134,7 @@ object NetworkChangeCallback {
 
             lock.withLock {
               activeNetworks[network]?.linkProps = linkProperties
-              recomputeDefaultNetworkLocked("onLinkPropertiesChanged")
-              maybeUpdateDNSConfig("onLinkPropertiesChanged", dns)
+              updateNetworkStateLocked("onLinkPropertiesChanged", dns)
             }
           }
 
@@ -133,8 +145,7 @@ object NetworkChangeCallback {
 
             lock.withLock {
               activeNetworks.remove(network)
-              recomputeDefaultNetworkLocked("onLost")
-              maybeUpdateDNSConfig("onLost", dns)
+              updateNetworkStateLocked("onLost", dns)
             }
           }
         },
@@ -171,46 +182,14 @@ object NetworkChangeCallback {
     )
   }
 
-  // Update cached default network + log interface name. Return whether or not default network
-  // changed.
-  private fun recomputeDefaultNetworkLocked(why: String): Boolean {
-    val oldNetwork = cachedDefaultNetwork
-    val newNetwork = pickDefaultNetwork()
-
-    cachedDefaultNetwork = newNetwork
-
-    val info = if (newNetwork != null) activeNetworks[newNetwork] else null
-    cachedDefaultNetworkInfo = info
-    cachedDefaultInterfaceName = info?.linkProps?.interfaceName
-
-    TSLog.d(
-        TAG,
-        "$why: cachedDefaultNetwork=$newNetwork iface=${cachedDefaultInterfaceName ?: "none"}",
-    )
-
-    if (newNetwork != oldNetwork) {
-      underlyingNetworkListener?.invoke(newNetwork)
-      return true
-    }
-
-    return false
+  private fun defaultGateway(info: NetworkInfo): String? {
+    return info.linkProps.routes
+        .filter { it.isDefaultRoute && it.gateway != null }
+        .sortedBy { if (it.gateway is Inet4Address) 0 else 1 }
+        .firstNotNullOfOrNull { it.gateway?.hostAddress }
   }
 
-  // maybeUpdateDNSConfig will maybe update our DNS configuration based on the
-  // current set of active Networks.
-  private fun maybeUpdateDNSConfig(why: String, dns: DnsConfig) {
-    val defaultNetwork = cachedDefaultNetwork
-    if (defaultNetwork == null) {
-      TSLog.d(TAG, "$why: no default network available; not updating DNS")
-      return
-    }
-
-    val info = cachedDefaultNetworkInfo
-    if (info == null) {
-      Log.w(TAG, "$why: no info for default network; not updating DNS")
-      return
-    }
-
+  private fun dnsConfigString(info: NetworkInfo): String {
     val sb = StringBuilder()
     for (ip in info.linkProps.dnsServers) {
       sb.append(ip.hostAddress).append(" ")
@@ -221,18 +200,31 @@ object NetworkChangeCallback {
       sb.append("\n")
       sb.append(searchDomains)
     }
+    return sb.toString()
+  }
 
-    if (dns.updateDNSFromNetwork(sb.toString())) {
-      TSLog.d(TAG, "$why: updated DNS config for iface=${info.linkProps.interfaceName}")
+  private fun updateNetworkStateLocked(why: String, dns: DnsConfig) {
+    val previous = lastNetworkPath
+    val network = pickDefaultNetwork()
+    val info = activeNetworks[network]
+    val path =
+        NetworkPath(
+            networkHandle = network?.networkHandle,
+            interfaceName = info?.linkProps?.interfaceName,
+            addresses = info?.linkProps?.linkAddresses?.map { it.toString() }?.toSet().orEmpty(),
+            gateway = info?.let(::defaultGateway),
+        )
+    cachedDefaultNetwork = network
+    cachedDefaultInterfaceName = path.interfaceName
+    lastNetworkPath = path
 
-      val gatewayIP =
-          info.linkProps.routes
-              .filter { it.isDefaultRoute && it.gateway != null }
-              .sortedBy { if (it.gateway is java.net.Inet4Address) 0 else 1 }
-              .firstNotNullOfOrNull { it.gateway?.hostAddress } ?: ""
+    if (path.networkHandle != previous.networkHandle) underlyingNetworkListener?.invoke(network)
 
-      Libtailscale.onGatewayChanged(gatewayIP)
-      Libtailscale.onDNSConfigChanged(info.linkProps.interfaceName)
+    val dnsChanged = dns.updateDNSFromNetwork(info?.let(::dnsConfigString).orEmpty())
+    path.publishIfChanged(previous, dnsChanged) { gateway, iface ->
+      TSLog.d(TAG, "$why: network=$network iface=$iface dnsChanged=$dnsChanged")
+      Libtailscale.onGatewayChanged(gateway)
+      Libtailscale.onDNSConfigChanged(iface)
     }
   }
 }
