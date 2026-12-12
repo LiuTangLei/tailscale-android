@@ -7,8 +7,8 @@ import shlex
 import subprocess
 
 CORE = "github.com/LiuTangLei/tailscale"
-VERSION = "v1.106.4-r2"
-COMMIT = "6a92d912187db86174593fdd944a589fda4b1f3a"
+VERSION = "v1.106.4-r3"
+COMMIT = "2e4922239a11e615c33896c3d2df609cd5b3ca81"
 
 def command(*argv: str) -> str:
     return subprocess.check_output(argv, text=True, env={**os.environ, "GOWORK": "off"}).strip()
