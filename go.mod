@@ -99,7 +99,7 @@ require (
 	gvisor.dev/gvisor v0.0.0-20261117040555-0303b2605d5e // indirect
 )
 
-replace tailscale.com => github.com/LiuTangLei/tailscale v1.106.6
+replace tailscale.com => github.com/LiuTangLei/tailscale v1.106.6-fix.1
 
 replace github.com/quic-go/quic-go => github.com/LiuTangLei/quic-go v0.66.0
 

@@ -1,10 +1,10 @@
 # Tailscale Android Client — AWG / QUIC fork
 
-## 1.106.6 release
+## 1.106.6-fix.1 release
 
-[Download the universal APK](https://github.com/LiuTangLei/tailscale-android/releases/download/v1.106.6/tailscale-release-signed.apk).
+[Download the universal APK](https://github.com/LiuTangLei/tailscale-android/releases/download/v1.106.6-fix.1/tailscale-release-signed.apk).
 
-This release uses the Tailscale `v1.106.6` core with native WireGuard, AWG
+This release uses the Tailscale `v1.106.6-fix.1` core with native WireGuard, AWG
 v2, v3, v3.1 and QUIC. This includes fixes for UDP receive errors and control connections. The Android VPN bridge reuses reply channels
 for packet reads and writes. Its event forwarder exits when an interface
 closes, including when the event consumer has stopped.
@@ -24,13 +24,13 @@ This fork adds AWG and QUIC support to the open source Tailscale Android client.
 
 ## Install or upgrade
 
-1. Download [the signed 1.106.6 APK](https://github.com/LiuTangLei/tailscale-android/releases/download/v1.106.6/tailscale-release-signed.apk).
+1. Download [the signed 1.106.6-fix.1 APK](https://github.com/LiuTangLei/tailscale-android/releases/download/v1.106.6-fix.1/tailscale-release-signed.apk).
 2. Open the APK on your Android device and allow installation from your browser
    or file manager if prompted.
 3. Install over your existing fork installation to keep your settings and login.
 
 The same APK supports arm64-v8a, armeabi-v7a, x86 and x86_64. Release details
-and checksums are on the [1.106.6 release page](https://github.com/LiuTangLei/tailscale-android/releases/tag/v1.106.6).
+and checksums are on the [1.106.6-fix.1 release page](https://github.com/LiuTangLei/tailscale-android/releases/tag/v1.106.6-fix.1).
 
 ## Preparing a build environment
 
