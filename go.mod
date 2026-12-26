@@ -5,7 +5,7 @@ go 1.27.4
 require (
 	github.com/LiuTangLei/wireguard-go v0.0.40
 	golang.org/x/mobile v0.0.0-20240806205939-81131f6468ab
-	tailscale.com v1.106.6
+	tailscale.com v1.106.7
 )
 
 require (
@@ -99,7 +99,7 @@ require (
 	gvisor.dev/gvisor v0.0.0-20261117040555-0303b2605d5e // indirect
 )
 
-replace tailscale.com => github.com/LiuTangLei/tailscale v1.106.6-fix.1
+replace tailscale.com => github.com/LiuTangLei/tailscale v1.106.7
 
 replace github.com/quic-go/quic-go => github.com/LiuTangLei/quic-go v0.66.0
 
